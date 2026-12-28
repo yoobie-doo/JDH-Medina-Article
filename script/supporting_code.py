@@ -167,7 +167,8 @@ def micro_semantic_similarity(
 
     if return_pairwise:
         # For pairwise: accumulate similarities per witness pair across columns
-        pair_sim_sum = defaultdict(float)   # sum of similarities
+        pair_sim_sum = defaultdict(float)   # sum of normalised similarities
+        pair_raw_sum = defaultdict(float)   # sum of raw cosine similarities
         pair_sim_count = defaultdict(int)   # number of shared columns
 
     witness_names = df.index.tolist()
@@ -187,6 +188,10 @@ def micro_semantic_similarity(
                 'avg_similarity': np.nan,
                 'min_similarity': np.nan,
                 'max_similarity': np.nan,
+                'avg_raw_similarity': np.nan,
+                'min_raw_similarity': np.nan,
+                'max_raw_similarity': np.nan,
+                'clipped_count': 0,
                 'comparison_count': 0,
                 'tokens': valid_tokens.tolist()
             })
@@ -208,6 +213,8 @@ def micro_semantic_similarity(
         rescaled_similarities = (clipped_sims - rescale_low) / scale_range
 
         # Column stats
+        # *_similarity      -> normalised scale (raw rescale_low = 0, raw 1.0 = 1)
+        # *_raw_similarity  -> raw cosine scale (same scale as the 0.7 NLI threshold)
         avg_sim = np.mean(rescaled_similarities) if rescaled_similarities.size > 0 else 1.0
         min_sim = np.min(rescaled_similarities) if rescaled_similarities.size > 0 else 1.0
         max_sim = np.max(rescaled_similarities) if rescaled_similarities.size > 0 else 1.0
@@ -218,6 +225,10 @@ def micro_semantic_similarity(
             'avg_similarity': avg_sim,
             'min_similarity': min_sim,
             'max_similarity': max_sim,
+            'avg_raw_similarity': float(np.mean(raw_similarities)),
+            'min_raw_similarity': float(np.min(raw_similarities)),
+            'max_raw_similarity': float(np.max(raw_similarities)),
+            'clipped_count': int(np.sum(raw_similarities < rescale_low)),
             'comparison_count': rescaled_similarities.size,
             'tokens': valid_tokens.tolist()
         })
@@ -228,14 +239,15 @@ def micro_semantic_similarity(
             for idx_i, idx_j in zip(tril_indices[0], tril_indices[1]):
                 w_i = valid_witnesses[idx_i]
                 w_j = valid_witnesses[idx_j]
-                sim_val = rescaled_similarities[
-                    np.where((tril_indices[0] == idx_i) & (tril_indices[1] == idx_j))[0][0]
-                ]
+                flat_idx = np.where((tril_indices[0] == idx_i) & (tril_indices[1] == idx_j))[0][0]
+                sim_val = rescaled_similarities[flat_idx]
+                raw_val = raw_similarities[flat_idx]
                 # Ensure consistent ordering
                 if w_i > w_j:
                     w_i, w_j = w_j, w_i
                 pair_key = (w_i, w_j)
                 pair_sim_sum[pair_key] += sim_val
+                pair_raw_sum[pair_key] += raw_val
                 pair_sim_count[pair_key] += 1
 
     column_stats_df = pd.DataFrame(column_scores)
@@ -251,7 +263,8 @@ def micro_semantic_similarity(
         pairwise_records.append({
             'witness_a': w_a,
             'witness_b': w_b,
-            'similarity': avg_sim
+            'similarity': avg_sim,
+            'raw_similarity': pair_raw_sum[(w_a, w_b)] / count
         })
 
     # Handle witness pairs that never co-occur in any column
@@ -268,7 +281,8 @@ def micro_semantic_similarity(
         pairwise_records.append({
             'witness_a': wa,
             'witness_b': wb,
-            'similarity': np.nan
+            'similarity': np.nan,
+            'raw_similarity': np.nan
         })
 
     pairwise_df = pd.DataFrame(pairwise_records)
@@ -418,6 +432,7 @@ def meso_semantic_similarity(
 
     if return_pairwise:
         pair_sim_sum = defaultdict(float)
+        pair_raw_sum = defaultdict(float)
         pair_sim_count = defaultdict(int)
 
     # Process each phrase index independently
@@ -455,6 +470,11 @@ def meso_semantic_similarity(
             'avg_similarity': np.mean(rescaled) if rescaled.size > 0 else np.nan,
             'min_similarity': np.min(rescaled) if rescaled.size > 0 else np.nan,
             'max_similarity': np.max(rescaled) if rescaled.size > 0 else np.nan,
+            # raw cosine scale (same scale as the 0.7 NLI threshold)
+            'avg_raw_similarity': float(np.mean(raw_similarities)) if raw_similarities.size > 0 else np.nan,
+            'min_raw_similarity': float(np.min(raw_similarities)) if raw_similarities.size > 0 else np.nan,
+            'max_raw_similarity': float(np.max(raw_similarities)) if raw_similarities.size > 0 else np.nan,
+            'clipped_count': int(np.sum(raw_similarities < rescale_low)),
             'comparison_count': rescaled.size,
             'sample_phrases': phrases_in_position[:2]
         })
@@ -470,6 +490,7 @@ def meso_semantic_similarity(
             witness_similarities[w_i].append({
                 'phrase_index': phrase_idx,
                 'similarity': float(sim_val),
+                'raw_similarity': float(raw_similarities[idx]),
                 'other_witness': w_j,
                 'phrase': phrase_i,
                 'other_phrase': phrase_j
@@ -477,6 +498,7 @@ def meso_semantic_similarity(
             witness_similarities[w_j].append({
                 'phrase_index': phrase_idx,
                 'similarity': float(sim_val),
+                'raw_similarity': float(raw_similarities[idx]),
                 'other_witness': w_i,
                 'phrase': phrase_j,
                 'other_phrase': phrase_i
@@ -493,6 +515,7 @@ def meso_semantic_similarity(
                     w_i, w_j = w_j, w_i
                 pair_key = (w_i, w_j)
                 pair_sim_sum[pair_key] += sim_val
+                pair_raw_sum[pair_key] += raw_similarities[idx]
                 pair_sim_count[pair_key] += 1
 
     phrase_stats_df = pd.DataFrame(phrase_scores)
@@ -512,9 +535,12 @@ def meso_semantic_similarity(
     for (w_a, w_b) in all_pairs:
         if (w_a, w_b) in pair_sim_sum:
             avg_sim = pair_sim_sum[(w_a, w_b)] / pair_sim_count[(w_a, w_b)]
-            pairwise_records.append({'witness_a': w_a, 'witness_b': w_b, 'similarity': avg_sim})
+            avg_raw = pair_raw_sum[(w_a, w_b)] / pair_sim_count[(w_a, w_b)]
+            pairwise_records.append({'witness_a': w_a, 'witness_b': w_b,
+                                     'similarity': avg_sim, 'raw_similarity': avg_raw})
         else:
-            pairwise_records.append({'witness_a': w_a, 'witness_b': w_b, 'similarity': np.nan})
+            pairwise_records.append({'witness_a': w_a, 'witness_b': w_b,
+                                     'similarity': np.nan, 'raw_similarity': np.nan})
 
     pairwise_df = pd.DataFrame(pairwise_records)
 
@@ -551,6 +577,11 @@ def macro_semantic_similarity(
 
     Similarities in [rescale_low, rescale_high] are linearly mapped to [0, 1].
     Values outside are clipped to the bounds before rescaling.
+
+    Returned columns:
+      similarity      -- normalised score, s_norm = (clip(s) - rescale_low) / (rescale_high - rescale_low)
+      raw_similarity  -- raw cosine similarity s (same scale as the 0.7 NLI entailment threshold)
+      clipped         -- True if s < rescale_low, i.e. s_norm was set to 0
     """
     full_texts = reconstruct_full_texts(df)
 
@@ -586,10 +617,13 @@ def macro_semantic_similarity(
     for i in range(n):
         for j in range(i + 1, n):
             sim_value = float(rescaled_sim_matrix[i, j])  # or np.float32
+            raw_value = float(similarity_matrix[i, j])
             witness_pairs.append({
                 'witness_a': witnesses[i],
                 'witness_b': witnesses[j],
                 'similarity': sim_value,
+                'raw_similarity': raw_value,
+                'clipped': raw_value < rescale_low,
                 'text_a_preview': texts[i][:50] + '...' if len(texts[i]) > 50 else texts[i],
                 'text_b_preview': texts[j][:50] + '...' if len(texts[j]) > 50 else texts[j]
             })
@@ -727,6 +761,11 @@ def combined_similarity_assessment(df, embedding_model):
     overall_macro = macro_df['similarity'].mean()
     overall_structural = structural_results['witness_pair_metrics']['structural_agreement'].mean()
 
+    # Same summaries on the raw cosine scale (comparable to the 0.7 NLI threshold)
+    overall_micro_raw = micro_df['avg_raw_similarity'].mean()
+    overall_meso_raw = meso_df['avg_raw_similarity'].mean() if len(meso_df) > 0 else np.nan
+    overall_macro_raw = macro_df['raw_similarity'].mean()
+
     # Identify interesting discrepancies
     interesting_columns = micro_df[
         (micro_df['avg_similarity'] < 0.3) |  # Low semantic similarity
@@ -743,6 +782,13 @@ def combined_similarity_assessment(df, embedding_model):
             'overall_meso_similarity':  overall_meso,
             'overall_macro_similarity': overall_macro,
             'overall_structural_similarity': overall_structural,
+            'overall_micro_raw_similarity': overall_micro_raw,
+            'overall_meso_raw_similarity':  overall_meso_raw,
+            'overall_macro_raw_similarity': overall_macro_raw,
+            'micro_clipped': f"{int(micro_df['clipped_count'].sum())}/{int(micro_df['comparison_count'].sum())}",
+            'meso_clipped': (f"{int(meso_df['clipped_count'].sum())}/{int(meso_df['comparison_count'].sum())}"
+                             if len(meso_df) > 0 else "0/0"),
+            'macro_clipped': f"{int(macro_df['clipped'].sum())}/{len(macro_df)}",
             'semantic_structural_discrepancy': overall_macro - overall_structural
         },
         'interesting_variants': interesting_columns,
@@ -1431,7 +1477,8 @@ def plot_semantic_clustering_dendrogram(
     threshold=0.5,
     shorten_labels=True,
     variant_prefix="variant ",
-    level="Macro"
+    level="Macro",
+    subtitle="Lower branches = closer semantically"
 ):
     """
     Plot dendrogram of witnesses based on semantic similarity.
@@ -1539,8 +1586,7 @@ def plot_semantic_clustering_dendrogram(
 
     ax.set_ylabel('Semantic Distance\n(1 − Similarity)')
 
-    ax.set_title(f'Witness Clustering Based on {level}-Semantic Similarity\n'
-                 'Lower branches = closer semantically')
+    ax.set_title(f'Witness Clustering Based on {level}-Semantic Similarity\n{subtitle}')
 
     # ax.set_title(f'Witness Clustering Based on {level}-Semantic Similarity\n'
     #              '*Processed V1 and V9 (bāraka to harama)')

@@ -1,0 +1,46 @@
+dataset rows: 942069 | columns: ['premise', 'hypothesis', 'label']
+
+=========== RAW cosine scale ===========
+     Category   n   Mean  Median     SD    Min   Max
+   Entailment 356 0.9221  0.9256 0.0394 0.7639 1.000
+      Neutral 301 0.8972  0.9010 0.0378 0.7931 0.993
+Contradiction 343 0.8862  0.8858 0.0392 0.7766 0.994
+Shapiro Entailment: p = 0.000069
+Shapiro Neutral: p = 0.057935
+Shapiro Contradiction: p = 0.348915
+Levene: p = 0.5798
+ANOVA F = 78.36, p = 2.46e-32 | Kruskal-Wallis H = 136.54, p = 2.24e-30
+Entailment vs Neutral: U = 72721.0, p = 2.85e-15 (Bonferroni x3 = 8.56e-15), Cohen's d = 0.643, rank-biserial r = 0.357
+Entailment vs Contradiction: U = 90872.0, p = 5.57e-29 (Bonferroni x3 = 1.67e-28), Cohen's d = 0.914, rank-biserial r = 0.488
+Neutral vs Contradiction: U = 60118.0, p = 3.10e-04 (Bonferroni x3 = 9.31e-04), Cohen's d = 0.287, rank-biserial r = 0.165
+
+=========== NORMALISED (clipped at 0.7) scale ===========
+     Category   n   Mean  Median     SD    Min    Max
+   Entailment 356 0.7404  0.7521 0.1314 0.2131 1.0000
+      Neutral 301 0.6575  0.6700 0.1259 0.3103 0.9766
+Contradiction 343 0.6206  0.6192 0.1308 0.2553 0.9800
+Shapiro Entailment: p = 0.000069
+Shapiro Neutral: p = 0.057935
+Shapiro Contradiction: p = 0.348915
+Levene: p = 0.5798
+ANOVA F = 78.36, p = 2.46e-32 | Kruskal-Wallis H = 136.54, p = 2.24e-30
+Entailment vs Neutral: U = 72721.0, p = 2.85e-15 (Bonferroni x3 = 8.56e-15), Cohen's d = 0.643, rank-biserial r = 0.357
+Entailment vs Contradiction: U = 90872.0, p = 5.57e-29 (Bonferroni x3 = 1.67e-28), Cohen's d = 0.914, rank-biserial r = 0.488
+Neutral vs Contradiction: U = 60118.0, p = 3.10e-04 (Bonferroni x3 = 9.31e-04), Cohen's d = 0.287, rank-biserial r = 0.165
+
+=========== threshold 0.7 (raw) ===========
+pairs above 0.7: 1000 of 1000
+  Entailment: 356 (35.6% of pairs above 0.7)
+  Neutral: 301 (30.1% of pairs above 0.7)
+  Contradiction: 343 (34.3% of pairs above 0.7)
+  share of Entailment pairs that are above 0.7: 100.0%
+  share of Neutral pairs that are above 0.7: 100.0%
+  share of Contradiction pairs that are above 0.7: 100.0%
+  above 0.75: 1000 pairs, 35.6% entailment
+  above 0.8: 991 pairs, 35.8% entailment
+  above 0.85: 889 pairs, 38.4% entailment
+  above 0.9: 541 pairs, 47.3% entailment
+
+=========== triplets (n = 1000 of 214995 complete triplets, no 'query:' prefix as in calc_one_triplet) ===========
+raw: E>N>C 47.8% | E>C 85.5% | E>N 76.1% | N>C 68.1% | E=C ties 0.0%
+clipped/normalised: E>N>C 47.8% | E>C 85.5% | E>N 76.1% | N>C 68.1% | E=C ties 0.0%
